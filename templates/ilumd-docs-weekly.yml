@@ -1,0 +1,31 @@
+name: Docs check (weekly)
+
+# ilumd docs check (job 2): the whole repository once a week. New problems are kept in ONE issue, edited in place, and
+# the issue closes itself when they are fixed. Only problems not in .ilumd-docs/baseline.json count. No AI.
+# Written by `ilumd-docs init`.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ilumd-docs-weekly
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    name: Weekly docs check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ilumd/docs-check@ILUMD_DOCS_ACTION_REF
+        with:
+          mode: weekly

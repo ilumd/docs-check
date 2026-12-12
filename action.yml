@@ -1,0 +1,38 @@
+name: ilumd docs check
+description: Check a repository's Markdown docs against the ilumd docs standard, and warn when a pull request changes code a doc describes without touching the doc.
+author: ilumd
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  mode:
+    description: "`pr` (default) checks a pull request's changes: annotations, one comment edited in place, the job summary. `weekly` checks the whole repository and keeps new problems in one issue."
+    required: false
+    default: pr
+  github-token:
+    description: "The token for the comment (`pull-requests: write`) or the weekly issue (`issues: write`). Without write access, the job summary only."
+    required: false
+    default: ${{ github.token }}
+  strict:
+    description: Fail when a new problem is at `error` in .ilumd-docs.yml. Problems in the baseline never fail.
+    required: false
+    default: "false"
+  comment:
+    description: "`false` to skip the pull request comment (annotations and the job summary only)."
+    required: false
+    default: "true"
+  working-directory:
+    description: The repository's folder, when it isn't the workspace root.
+    required: false
+    default: "."
+
+outputs:
+  findings:
+    description: The number of new problems reported.
+  errors:
+    description: How many of them are at `error`.
+
+runs:
+  using: node24
+  main: dist/index.mjs

@@ -1,0 +1,33 @@
+name: Docs check
+
+# ilumd docs check (job 1): checks the docs a pull request changes against the ilumd docs standard, and warns when it
+# changes code a doc's `covers` names without touching that doc. Annotations, one comment edited in place, and the job
+# summary. Only problems not in .ilumd-docs/baseline.json are reported. No AI, nothing leaves the runner except the
+# comment. A pull request from a fork gets the job summary only (its token can't comment).
+# Written by `ilumd-docs init`. If ilumd's GitHub App is connected to this repository, it sees this workflow and stays
+# quiet, so a pull request never gets two comments.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ilumd-docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Docs check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the check compares the pull request with its base and reads its commits' trailers.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ilumd/docs-check@ILUMD_DOCS_ACTION_REF

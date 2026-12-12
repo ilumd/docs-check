@@ -1,0 +1,16 @@
+# The actions this repository's workflows use. This repository is synced from ilumd's source, so a merged update is
+# carried over there too, or the next sync refuses to overwrite it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    cooldown:
+      default-days: 14
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]

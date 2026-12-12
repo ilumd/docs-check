@@ -1,0 +1,110 @@
+name: Docs draft (AI, your own key)
+
+# ilumd docs (job 4, opt-in): drafts the doc edits a pull request needs, on your own Anthropic key, and pushes them to
+# the pull request as one commit for you to review. It never merges, and it never runs on every push: only when someone
+# adds the `ilumd-docs` label, or a member of the repository comments `/ilumd-docs` on the pull request. It never runs
+# for a pull request from a fork, so the key can't leak. Needs the secret ANTHROPIC_API_KEY.
+# The commit is pushed with this workflow's token, so it doesn't start other workflows: push again, or close and reopen
+# the pull request, to run the docs check on it.
+# Written by `ilumd-docs init --ai-fix`.
+
+on:
+  pull_request:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  # The checker the draft runs: this release, installed outside the checkout, never a binary the pull request declares.
+  ILUMD_DOCS_VERSION: "0.1.1"
+
+concurrency:
+  group: ilumd-docs-draft-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: >-
+      (github.event_name == 'pull_request'
+        && github.event.label.name == 'ilumd-docs'
+        && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && startsWith(github.event.comment.body, '/ilumd-docs')
+        && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Find the pull request's branch (never a fork's)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          info="$(gh pr view "$PR" --repo "$REPO" --json isCrossRepository,state,headRefName,baseRefName --jq '[.isCrossRepository, .state, .headRefName, .baseRefName] | @tsv')"
+          IFS=$'\t' read -r cross state branch base <<<"$info"
+          if [ "$cross" != "false" ] || [ "$state" != "OPEN" ]; then
+            echo "::notice::Pull request #$PR is from a fork or isn't open: no draft."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          { echo "ok=true"; echo "branch=$branch"; echo "base=$base"; } >> "$GITHUB_OUTPUT"
+      - if: steps.pr.outputs.ok == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.branch }}
+          fetch-depth: 0
+          # No token left in .git/config while the pull request's files are read: only the push step gets one.
+          persist-credentials: false
+      - name: Install the docs checker outside the checkout
+        if: steps.pr.outputs.ok == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ilumd-docs" --no-save --no-audit --no-fund "ilumd-docs@$ILUMD_DOCS_VERSION"
+          echo "$RUNNER_TEMP/ilumd-docs/node_modules/.bin" >> "$GITHUB_PATH"
+      - if: steps.pr.outputs.ok == 'true'
+        uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1.0.262
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          # Only reading, editing docs and running the docs check: no other commands, no network tools.
+          claude_args: >-
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(ilumd-docs check:*),Bash(git diff:*),Bash(git log:*)"
+          prompt: |
+            Use the ilumd-docs-for-change skill in .agents/skills/ to update the docs this pull request makes out of
+            date. If this repository doesn't have that skill, follow the steps below.
+            1. Run `ilumd-docs check --changed origin/${{ steps.pr.outputs.base }}` and read the "Docs for the reviewer" list and every
+               docs/code-changed-without-doc finding.
+            2. For each doc listed, read the doc and the change (`git diff origin/${{ steps.pr.outputs.base }}...HEAD -- <covered paths>`),
+               and edit the doc so it is true again. If it is still true, set its `last_reviewed` to today instead.
+            3. Edit only Markdown docs (and `.ilumd-docs.yml` if a `covers` path moved). Never edit code.
+            4. Run `ilumd-docs check --changed origin/${{ steps.pr.outputs.base }}` again and fix what it reports in the docs you edited.
+            Don't commit or push: the next step does.
+      - name: Commit the drafted docs (docs only) and push
+        if: steps.pr.outputs.ok == 'true'
+        env:
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No doc changes were drafted."
+            exit 0
+          fi
+          other="$(git diff --cached --name-only | grep -Ev '\.(md|markdown|mdown|mkdn)$|^\.ilumd-docs\.yml$' || true)"
+          if [ -n "$other" ]; then
+            echo "::error::The draft changed files that aren't docs, so nothing was pushed:"
+            echo "$other"
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "docs: AI-drafted doc updates for this change" \
+            -m "Drafted with ilumd-docs-for-change on this repository's own Anthropic key. Review it like any other change: accept, edit or revert it."
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$BRANCH"
