@@ -4,11 +4,11 @@ The ilumd docs pack's releases: the `ilumd-docs` CLI, the `ilumd/docs-check` Git
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-13
+## [0.1.2] - 2026-12-13
 
 ### Changed
 
-- Released from the `ilumd` organisation's publishing account. It replaces 0.1.0: update a pinned version or commit to 0.1.1. The checks are the same.
+- Released from the `ilumd` organisation's publishing account. It replaces 0.1.0 and 0.1.1: update a pinned version or commit to 0.1.2. The checks are the same.
 
 ## [0.1.0] - 2026-12-10
 
