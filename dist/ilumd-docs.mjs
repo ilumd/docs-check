@@ -11599,6 +11599,7 @@ var ILUMD_KEYS = {
     "hide_after_days",
     "badge",
     "when_stale",
+    "display",
     "items"
   ],
   variants: null,
@@ -22172,6 +22173,8 @@ var CHECKLIST_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 var CHECKLIST_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 var CHECKLIST_VERSION_MAX = 1e6;
 var EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
+var CHECKLIST_DISPLAYS = ["launcher", "help", "both"];
+var isChecklistDisplay = (v) => CHECKLIST_DISPLAYS.includes(v);
 
 var AUDIENCE_DEPTH_MAX = 3;
 var AUDIENCE_CONDITIONS_MAX = 30;
@@ -22735,6 +22738,11 @@ function itemRules(def, n, linked, errors, warnings) {
       );
     else rules.scope = "company";
   }
+  if (def.optional === true) rules.optional = true;
+  else if (def.optional !== void 0 && def.optional !== false)
+    errors.push(
+      `${at}: \`optional\` must be true (the checklist is finished without this step) or false (the default).`
+    );
   if (def.go !== void 0) {
     const go = goPath(def.go);
     if (go) rules.go = go;
@@ -22750,6 +22758,64 @@ var SAYS_CHECKLIST = /doc_type["']?\s*[:=]\s*["']?checklist\b/;
 var DOC_PATH_MAX = 512;
 var RECORD_MAX_CHARS = 32e3;
 var clean = (v) => v.replace(/[\u0000-\u001f\u007f]/g, " ");
+var CHECKLIST_FIELDS = new Set([
+  "version",
+  "order",
+  "dismissible",
+  "hide_after_days",
+  "badge",
+  "when_stale",
+  "display",
+  "items"
+]);
+var ITEM_FIELDS = new Set([
+  "key",
+  "doc",
+  "complete_when",
+  "scope",
+  "optional",
+  "go"
+]);
+var WHO_SEES_IT = new Set([
+  "audience",
+  "show_to",
+  "user_types",
+  "roles",
+  "delivery"
+]);
+var COMPLETION_RULES = new Set([
+  "visit",
+  "opened",
+  "event",
+  "trait",
+  "click"
+]);
+function misplacedFields(fields2, at, errors, warnings) {
+  const known2 = at === null ? CHECKLIST_FIELDS : ITEM_FIELDS;
+  const where = at ?? "The `checklist` block";
+  const unknown = [];
+  for (const name of Object.keys(fields2)) {
+    if (known2.has(name)) continue;
+    const shown = `\`${clean(name).slice(0, 40)}\``;
+    if (WHO_SEES_IT.has(name))
+      errors.push(
+        name === "delivery" ? `${where} has ${shown}, which isn't read there. It goes in \`ilumd.delivery\`, beside \`ilumd.checklist\`. The checklist isn't shown until it's moved.` : `${where} has ${shown}, which isn't read there. Who sees a checklist goes in \`ilumd.show_to\`, beside \`ilumd.checklist\` (\`audience\` at the top in older docs), and applies to the whole checklist. It isn't shown until that's fixed, so it can't reach people it wasn't meant for.`
+      );
+    else if (at === null && name === "id")
+      warnings.push(
+        "`checklist.id` isn't read. The id goes in `ilumd.checklist.id` (`id` at the top in older docs)."
+      );
+    else if (at !== null && COMPLETION_RULES.has(name))
+      warnings.push(
+        `${at}: ${shown} isn't read there. It goes under \`complete_when\`, like \`complete_when: { ${clean(name).slice(0, 40)}: \u2026 }\`.`
+      );
+    else unknown.push(shown);
+  }
+  if (unknown.length)
+    warnings.push(
+      `${where} has ${unknown.length === 1 ? "a field" : "fields"} ilumd doesn't read: ${unknown.slice(0, 5).join(", ")}${unknown.length > 5 ? ` and ${unknown.length - 5} more` : ""}.`
+    );
+}
 function plainText2(node2) {
   if ("value" in node2 && typeof node2.value === "string") return node2.value;
   if ("children" in node2)
@@ -22910,6 +22976,7 @@ function parse2(raw, path2) {
   if (block !== void 0 && !isObject2(block))
     errors.push("Its `checklist` field must be a set of fields, not a list.");
   const settings = isObject2(block) ? block : {};
+  misplacedFields(settings, null, errors, warnings);
   const version = settings.version ?? 1;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1 || version > VERSION_MAX)
     errors.push("`checklist.version` must be a whole number, 1 or more.");
@@ -22931,6 +22998,11 @@ function parse2(raw, path2) {
   if (whenStale !== "show" && whenStale !== "pause")
     errors.push(
       "`checklist.when_stale` must be `show` (stale steps still show) or `pause` (they're hidden while stale)."
+    );
+  const display = settings.display;
+  if (display !== void 0 && !isChecklistDisplay(display))
+    errors.push(
+      "`checklist.display` must be `launcher` (its own button on the page), `help` (the Help tab) or `both`."
     );
   let items = [];
   if (!bodyItems || bodyItems.length === 0) {
@@ -22989,6 +23061,7 @@ function parse2(raw, path2) {
               `Item ${n} (\`${def.key}\`): its doc doesn't match the first link in step ${n} of the list. Did the list change order?`
             );
         }
+        misplacedFields(def, `Item ${n} (\`${def.key}\`)`, errors, warnings);
         const found = itemRules(def, n, linked, errors, warnings);
         items.push({
           key: def.key,
@@ -23039,6 +23112,7 @@ function parse2(raw, path2) {
       hideAfterDays,
       ...badge === false ? { badge: false } : {},
       ...whenStale === "pause" ? { whenStale: "pause" } : {},
+      ...isChecklistDisplay(display) ? { display } : {},
       items,
       ...audience ? { audience } : {},
       ...everyone ? { everyone: true } : {},
@@ -24552,7 +24626,7 @@ permissions:
 
 env:
   # The checker the draft runs: this release, installed outside the checkout, never a binary the pull request declares.
-  ILUMD_DOCS_VERSION: "0.1.2"
+  ILUMD_DOCS_VERSION: "0.1.3"
 
 concurrency:
   group: ilumd-docs-draft-\${{ github.event.pull_request.number || github.event.issue.number }}
@@ -24641,9 +24715,9 @@ jobs:
           echo "::add-mask::$auth"
           git -c http.extraheader="AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$BRANCH"
 `,
-  gitlab: '# The ilumd docs check for GitLab CI (jobs 1 and 2 of the ilumd docs pack). MIT licence.\n#\n# Include it in .gitlab-ci.yml, pinned to a release tag and its sha256 (`ilumd-docs init --ci gitlab` writes this):\n#\n#   include:\n#     - remote: "https://raw.githubusercontent.com/ilumd/gitlab-template/v0.1.2/ilumd-docs.gitlab-ci.yml"\n#       integrity: "sha256-\u2026"\n#\n# ilumd-docs:merge-request  every merge request: checks the docs it changes, and warns when it changes code a doc\'s\n#                           `covers` names without touching that doc. The findings show in the merge request\'s code\n#                           quality widget and in the job log. Only problems not in .ilumd-docs/baseline.json count.\n# ilumd-docs:scheduled      a pipeline schedule (CI/CD > Schedules, for example weekly): the whole repository, in the\n#                           job log and the pipeline\'s code quality report. Set ILUMD_DOCS_SCHEDULED to "false" on a\n#                           schedule that shouldn\'t run it.\n#\n# Both warn and pass. To fail on problems at `error` in .ilumd-docs.yml, set ILUMD_DOCS_ARGS to "--strict".\n# No AI, no telemetry; the jobs download the ilumd-docs package from npm and nothing else.\n\n.ilumd-docs:\n  image: $ILUMD_DOCS_IMAGE\n  stage: test\n  needs: []\n  interruptible: true\n  variables:\n    ILUMD_DOCS_VERSION: "0.1.2"\n    ILUMD_DOCS_IMAGE: "node:22-bookworm"\n    ILUMD_DOCS_ARGS: ""\n    npm_config_update_notifier: "false"\n    npm_config_fund: "false"\n  artifacts:\n    when: always\n    expire_in: 1 week\n    reports:\n      codequality: gl-code-quality-report.json\n\nilumd-docs:merge-request:\n  extends: .ilumd-docs\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n  variables:\n    # The whole history: the check compares the merge request with its target and reads its commits\' trailers.\n    GIT_DEPTH: "0"\n  script:\n    - git fetch --no-tags origin "+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"\n    - |\n      set --\n      # Split the labels on commas only: no globbing, so a label like `*` stays a label.\n      set -f\n      IFS=\',\'\n      for label in $CI_MERGE_REQUEST_LABELS; do set -- "$@" --label "$label"; done\n      unset IFS\n      set +f\n      # A draft, or a merge request from a fork, isn\'t judged by the code-changed rule (plan e.4a).\n      if [ "$CI_MERGE_REQUEST_DRAFT" = "true" ] || [ "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID" != "$CI_MERGE_REQUEST_PROJECT_ID" ]; then\n        set -- "$@" --off docs/code-changed-without-doc\n      fi\n      npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --changed "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$@" --format codequality > gl-code-quality-report.json\n      npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --changed "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$@" $ILUMD_DOCS_ARGS\n\nilumd-docs:scheduled:\n  extends: .ilumd-docs\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "schedule" && $ILUMD_DOCS_SCHEDULED != "false"\n  script:\n    - npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --format codequality > gl-code-quality-report.json\n    - npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check $ILUMD_DOCS_ARGS\n'
+  gitlab: '# The ilumd docs check for GitLab CI (jobs 1 and 2 of the ilumd docs pack). MIT licence.\n#\n# Include it in .gitlab-ci.yml, pinned to a release tag and its sha256 (`ilumd-docs init --ci gitlab` writes this):\n#\n#   include:\n#     - remote: "https://raw.githubusercontent.com/ilumd/gitlab-template/v0.1.3/ilumd-docs.gitlab-ci.yml"\n#       integrity: "sha256-\u2026"\n#\n# ilumd-docs:merge-request  every merge request: checks the docs it changes, and warns when it changes code a doc\'s\n#                           `covers` names without touching that doc. The findings show in the merge request\'s code\n#                           quality widget and in the job log. Only problems not in .ilumd-docs/baseline.json count.\n# ilumd-docs:scheduled      a pipeline schedule (CI/CD > Schedules, for example weekly): the whole repository, in the\n#                           job log and the pipeline\'s code quality report. Set ILUMD_DOCS_SCHEDULED to "false" on a\n#                           schedule that shouldn\'t run it.\n#\n# Both warn and pass. To fail on problems at `error` in .ilumd-docs.yml, set ILUMD_DOCS_ARGS to "--strict".\n# No AI, no telemetry; the jobs download the ilumd-docs package from npm and nothing else.\n\n.ilumd-docs:\n  image: $ILUMD_DOCS_IMAGE\n  stage: test\n  needs: []\n  interruptible: true\n  variables:\n    ILUMD_DOCS_VERSION: "0.1.3"\n    ILUMD_DOCS_IMAGE: "node:22-bookworm"\n    ILUMD_DOCS_ARGS: ""\n    npm_config_update_notifier: "false"\n    npm_config_fund: "false"\n  artifacts:\n    when: always\n    expire_in: 1 week\n    reports:\n      codequality: gl-code-quality-report.json\n\nilumd-docs:merge-request:\n  extends: .ilumd-docs\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n  variables:\n    # The whole history: the check compares the merge request with its target and reads its commits\' trailers.\n    GIT_DEPTH: "0"\n  script:\n    - git fetch --no-tags origin "+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"\n    - |\n      set --\n      # Split the labels on commas only: no globbing, so a label like `*` stays a label.\n      set -f\n      IFS=\',\'\n      for label in $CI_MERGE_REQUEST_LABELS; do set -- "$@" --label "$label"; done\n      unset IFS\n      set +f\n      # A draft, or a merge request from a fork, isn\'t judged by the code-changed rule (plan e.4a).\n      if [ "$CI_MERGE_REQUEST_DRAFT" = "true" ] || [ "$CI_MERGE_REQUEST_SOURCE_PROJECT_ID" != "$CI_MERGE_REQUEST_PROJECT_ID" ]; then\n        set -- "$@" --off docs/code-changed-without-doc\n      fi\n      npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --changed "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$@" --format codequality > gl-code-quality-report.json\n      npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --changed "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$@" $ILUMD_DOCS_ARGS\n\nilumd-docs:scheduled:\n  extends: .ilumd-docs\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "schedule" && $ILUMD_DOCS_SCHEDULED != "false"\n  script:\n    - npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check --format codequality > gl-code-quality-report.json\n    - npx --yes "ilumd-docs@$ILUMD_DOCS_VERSION" check $ILUMD_DOCS_ARGS\n'
 };
-var GITLAB_TEMPLATE_INTEGRITY = "sha256-ReO5OVA85/FHPz+c57+7QaWJwMQl0BJj+WEKsTHcKnA=";
+var GITLAB_TEMPLATE_INTEGRITY = "sha256-WI0kjDFeENaxl53+3AmdOt0Lh2UkmqZpQ4hd2OAYqaY=";
 
 var CLAUDE_HOOK_COMMAND = "npx ilumd-docs check --hook claude";
 var CLAUDE_SETTINGS_PATH = ".claude/settings.json";
@@ -24716,8 +24790,8 @@ function claudeSettingsWithHook(existing) {
 `;
 }
 
-var PACK_VERSION = "0.1.2";
-var ACTION_RELEASE_SHA = null;
+var PACK_VERSION = "0.1.3";
+var ACTION_RELEASE_SHA = "4f97d4fc9bf3e4b15156d01b0ae18c389db6522e";
 var ACTION_REPO = "ilumd/docs-check";
 var GITLAB_TEMPLATE_URL = `https://raw.githubusercontent.com/ilumd/gitlab-template/v${PACK_VERSION}/ilumd-docs.gitlab-ci.yml`;
 function actionUses() {

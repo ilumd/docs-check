@@ -4,6 +4,12 @@ The ilumd docs pack's releases: the `ilumd-docs` CLI, the `ilumd/docs-check` Git
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-21
+
+### Changed
+
+- The `ilumd/docs-check` Action's description is shorter, so the Action can be listed on the GitHub Marketplace. The checks are the same.
+
 ## [0.1.2] - 2026-12-13
 
 ### Changed

@@ -21,7 +21,7 @@ steps:
     with:
       fetch-depth: 0
       persist-credentials: false
-  - uses: ilumd/docs-check@<release commit SHA> # v0.1.2
+  - uses: ilumd/docs-check@<release commit SHA> # v0.1.3
 ```
 
 The workflows `init` writes are in [templates](templates): the pull request check, the weekly check and the opt-in AI draft workflow.

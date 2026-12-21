@@ -20,7 +20,7 @@ permissions:
 
 env:
   # The checker the draft runs: this release, installed outside the checkout, never a binary the pull request declares.
-  ILUMD_DOCS_VERSION: "0.1.2"
+  ILUMD_DOCS_VERSION: "0.1.3"
 
 concurrency:
   group: ilumd-docs-draft-${{ github.event.pull_request.number || github.event.issue.number }}

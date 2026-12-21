@@ -1,5 +1,5 @@
 name: ilumd docs check
-description: Check a repository's Markdown docs against the ilumd docs standard, and warn when a pull request changes code a doc describes without touching the doc.
+description: Check a repository's Markdown docs against the ilumd docs standard, and flag pull requests that change code a doc describes.
 author: ilumd
 branding:
   icon: book-open
